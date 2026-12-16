@@ -9,7 +9,7 @@
 #if defined(_WIN32)
 #include <Windows.h>
 #include <debugapi.h>
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__ANDROID__)
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
@@ -24,7 +24,7 @@
 bool Core::Debugger::IsDebuggerAttached() {
 #if defined(_WIN32)
     return IsDebuggerPresent();
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__ANDROID__)
     std::ifstream status_file("/proc/self/status");
     std::string line;
     while (std::getline(status_file, line)) {
@@ -69,7 +69,7 @@ void Core::Debugger::WaitForDebuggerAttach() {
 int Core::Debugger::GetCurrentPid() {
 #if defined(_WIN32)
     return GetCurrentProcessId();
-#elif defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
+#elif defined(__APPLE__) || defined(__linux__) || defined(__ANDROID__) || defined(__FreeBSD__)
     return getpid();
 #else
 #error "Unsupported platform"
@@ -84,7 +84,7 @@ void Core::Debugger::WaitForPid(int pid) {
         WaitForSingleObject(process_handle, INFINITE);
         CloseHandle(process_handle);
     }
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__ANDROID__)
     std::string proc_path = "/proc/" + std::to_string(pid);
 
     while (std::filesystem::exists(proc_path)) {

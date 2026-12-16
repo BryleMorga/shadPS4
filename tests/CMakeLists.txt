@@ -19,6 +19,7 @@ set(TEST_TARGETS
     shadps4_settings_test
     shadps4_ngs2_test
     shadps4_gcn_test
+    shadps4_arm64_jit_test
 )
 
 set(SETTINGS_TEST_SOURCES
@@ -175,6 +176,10 @@ set(GCN_TEST_SOURCES
 add_executable(shadps4_settings_test ${SETTINGS_TEST_SOURCES})
 add_executable(shadps4_ngs2_test ${NGS2_TEST_SOURCES})
 add_executable(shadps4_gcn_test ${GCN_TEST_SOURCES})
+add_executable(shadps4_arm64_jit_test
+    ${CMAKE_SOURCE_DIR}/src/core/cpu/aarch64_jit.cpp
+    test_arm64_jit.cpp
+)
 
 foreach(t ${TEST_TARGETS})
     target_include_directories(${t} PRIVATE
@@ -216,6 +221,10 @@ target_link_libraries(shadps4_gcn_test PRIVATE
     spdlog::spdlog
     half::half
 )
+target_link_libraries(shadps4_arm64_jit_test PRIVATE
+    GTest::gtest_main
+    Zydis::Zydis
+)
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR
     CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
@@ -251,8 +260,16 @@ endforeach()
 
 include(GoogleTest)
 
+function(register_gtest_target target)
+    if (ANDROID AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+        gtest_add_tests(TARGET ${target})
+    else()
+        gtest_discover_tests(${target} ${ARGN})
+    endif()
+endfunction()
+
 foreach(t ${TEST_TARGETS})
-    gtest_discover_tests(${t}
+    register_gtest_target(${t}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         DISCOVERY_TIMEOUT 60
     )
@@ -347,7 +364,7 @@ if (WIN32)
     endif()
 endif()
 
-gtest_discover_tests(shadps4_http_test
+register_gtest_target(shadps4_http_test
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     DISCOVERY_TIMEOUT 60
 )
@@ -432,12 +449,12 @@ if (WIN32)
     target_link_libraries(shadps4_net_test PRIVATE wepoll)
 endif()
 
-gtest_discover_tests(shadps4_net_test
+register_gtest_target(shadps4_net_test
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     DISCOVERY_TIMEOUT 60
     PROPERTIES TIMEOUT 300
 )
-gtest_discover_tests(shadps4_net_interop_test
+register_gtest_target(shadps4_net_interop_test
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     DISCOVERY_TIMEOUT 60
     PROPERTIES RUN_SERIAL TRUE TIMEOUT 600
@@ -529,7 +546,7 @@ function(add_net_lib_test target)
         endif()
     endif()
 
-    gtest_discover_tests(${target}
+    register_gtest_target(${target}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         DISCOVERY_TIMEOUT 60
         PROPERTIES TIMEOUT 300

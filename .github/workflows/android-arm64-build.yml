@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 shadPS4 Emulator Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: Android ARM64 diagnostic build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Create log directory
+        run: mkdir -p android-build-logs
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        shell: bash
+        run: |
+          set -o pipefail
+          sdkmanager --install "ndk;27.2.12479018" 2>&1 | tee android-build-logs/ndk-install.log
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install CMake and Ninja
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build 2>&1 | tee android-build-logs/build-tools-install.log
+
+      - name: Configure and build Android ARM64 targets
+        shell: bash
+        run: |
+          set +e
+          mkdir -p build/android-app build/android-tests
+          printf 'Commit: %s\nNDK: %s\n' "$(git rev-parse HEAD)" "$ANDROID_NDK_HOME" \
+            | tee android-build-logs/environment.log
+
+          cmake -S . -B build/android-app -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_TESTS=OFF \
+            2>&1 | tee android-build-logs/app-configure.log
+          app_config_status=${PIPESTATUS[0]}
+
+          app_build_status=skipped
+          if [ "$app_config_status" -eq 0 ]; then
+            cmake --build build/android-app --target shadps4 --parallel 2 \
+              2>&1 | tee android-build-logs/app-build.log
+            app_build_status=${PIPESTATUS[0]}
+          else
+            echo "App build skipped because CMake configuration failed." \
+              | tee android-build-logs/app-build.log
+          fi
+
+          cmake -S . -B build/android-tests -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_TESTS=ON \
+            2>&1 | tee android-build-logs/jit-test-configure.log
+          test_config_status=${PIPESTATUS[0]}
+
+          test_build_status=skipped
+          if [ "$test_config_status" -eq 0 ]; then
+            cmake --build build/android-tests --target shadps4_arm64_jit_test --parallel 2 \
+              2>&1 | tee android-build-logs/jit-test-build.log
+            test_build_status=${PIPESTATUS[0]}
+          else
+            echo "JIT test build skipped because CMake configuration failed." \
+              | tee android-build-logs/jit-test-build.log
+          fi
+
+          {
+            printf 'app_configure=%s\n' "$app_config_status"
+            printf 'app_build=%s\n' "$app_build_status"
+            printf 'jit_test_configure=%s\n' "$test_config_status"
+            printf 'jit_test_build=%s\n' "$test_build_status"
+            printf 'jit_test_execution=not attempted (Android cross-compile; no emulator configured)\n'
+          } | tee android-build-logs/summary.txt
+
+          if [ "$app_config_status" -ne 0 ] || [ "$app_build_status" != 0 ] \
+            || [ "$test_config_status" -ne 0 ] || [ "$test_build_status" != 0 ]; then
+            exit 1
+          fi
+
+      - name: Upload Android build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-arm64-build-logs-${{ github.run_id }}
+          path: android-build-logs/
+          if-no-files-found: warn
+          retention-days: 14
