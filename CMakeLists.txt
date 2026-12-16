@@ -976,6 +976,8 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/aerolib/stubs.h
          src/core/aerolib/aerolib.cpp
          src/core/aerolib/aerolib.h
+         src/core/cpu/aarch64_jit.cpp
+         src/core/cpu/aarch64_jit.h
          src/core/file_sys/devices/base_device.cpp
          src/core/file_sys/devices/base_device.h
          src/core/file_sys/devices/blockpool_device.cpp

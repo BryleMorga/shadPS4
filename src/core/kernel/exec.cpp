@@ -8,6 +8,7 @@
 
 #include "common/alignment.h"
 #include "common/arch.h"
+#include "core/cpu/aarch64_jit.h"
 #include "core/kernel/dynlib.h"
 #include "core/kernel/exec.h"
 #include "core/kernel/kernel.h"
@@ -100,6 +101,29 @@ constexpr u64 AuxVectorGuardSize = 0x1058;
                    "S"(exit_proc), [mxcsr] "m"(OrbisMxcsr), [fpucw] "m"(OrbisFpucw)
                  : "memory", "cc", "rbx", "rbp", "rdx", "rcx", "r8", "r9", "r10", "r11", "r12",
                    "r13", "r14", "r15");
+#elif defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+    Arm64Jit::GuestState state{};
+    state.gpr[4] = stack_base;
+    state.gpr[6] = exit_proc;
+    state.rflags = 0x202;
+    const size_t bytes_in_page = GUEST_PAGE_SIZE - (entry_addr % GUEST_PAGE_SIZE);
+    const auto guest_code = std::span{
+        reinterpret_cast<const u8*>(entry_addr), static_cast<size_t>(bytes_in_page)};
+    const auto translation = Arm64Jit::TranslateBlock(guest_code, entry_addr);
+    if (!translation.Succeeded()) {
+        UNREACHABLE_MSG(
+            "ARM64 JIT could not translate guest instruction at {:#x} (error {}).",
+            translation.error_address, static_cast<u32>(translation.error));
+    }
+    const auto execution_error = Arm64Jit::ExecuteBlock(translation, state);
+    if (execution_error != Arm64Jit::ExecutionError::None) {
+        UNREACHABLE_MSG("ARM64 JIT block execution failed (error {}).",
+                        static_cast<u32>(execution_error));
+    }
+    UNREACHABLE_MSG(
+        "ARM64 JIT executed one MOV-immediate/RET block and stopped at guest address {:#x}; "
+        "multi-block dispatch and the guest OS ABI are not implemented.",
+        state.rip);
 #else
     UNREACHABLE_MSG("RunMainEntry is only implemented for x86-64.");
 #endif
